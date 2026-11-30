@@ -11121,7 +11121,7 @@ func decoderFor(p provider.Provider, proto provider.Protocol, tools []Tool) func
 
 func decoderOf(p provider.Provider, proto provider.Protocol, tools []Tool) func(data string, emit func(Event)) error {
 	if proto == provider.Chat && p.IsPlugin() {
-		d := &chatDecoder{past: true}
+		d := &chatDecoder{past: true, sequential: sequentialCalls[p.PluginProvider()]}
 		return d.decode
 	}
 	dec := decoder(proto)
