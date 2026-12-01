@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"slices"
@@ -92,6 +93,13 @@ var errEndedShort = errors.New("the reply ended before it was complete")
 // translated reply's end, said only when the reading gave up, until the
 // client gave up first.
 var errDoneSaid = errors.New("the stream said its reply over")
+
+// errCallStuck ends a reply's read at a custom tool's input stuck at a
+// quote (customStream.stuck): the call ends there, as the arguments' end
+// would end it, and the reply with it, as one does that ends with a call.
+// The read's end closes the upstream's connection, and what the upstream
+// writes from then on, white space the account pays for, is spared.
+var errCallStuck = errors.New("a custom tool's input stuck at a quote")
 
 // endsAtProbeCap says whether a reply that stopped short of its end, its
 // connection closed cleanly, is taken as one that ended at its length:
@@ -708,6 +716,11 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					if cut || relooped {
 						return errStreamCut
 					}
+					if enc.stuck() {
+						ended = true
+						log.Printf("%s (%s): a custom tool's input stopped at a quote, white space alone after it (%d bytes and more): its call and the reply end there", p.Name, model, stuckMost)
+						return errCallStuck
+					}
 					if saidOver(actual, data) {
 						// the upstream's own end: what the reply has is
 						// whole, hold or not (#5936)
@@ -722,9 +735,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				})
 				stopKeep()
 				res.Body.Close()
-				if errors.Is(serr, errStreamCut) || errors.Is(serr, errDoneSaid) {
+				if errors.Is(serr, errStreamCut) || errors.Is(serr, errDoneSaid) || errors.Is(serr, errCallStuck) {
 					// a cut's error event is in hand; a [DONE] said
-					// the reply over: neither is the read's to fail on
+					// the reply over; a stuck call ended it: none is
+					// the read's to fail on
 					serr = nil
 				}
 				// a Chat reply that carried nothing at all but counted

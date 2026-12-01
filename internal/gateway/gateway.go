@@ -10615,6 +10615,10 @@ type streamEncoder interface {
 	// keepalive tells the client the reply goes on, as its protocol does
 	// with no answer to give: one its idle timeout counts (#436)
 	keepalive()
+	// stuck is whether the reply waits on what its upstream doesn't come
+	// to say, a custom tool's input at a quote white space alone follows
+	// (customStream.stuck): the reply can end with that call
+	stuck() bool
 }
 
 // keepaliveGap is how long a translated reply's client may hear nothing

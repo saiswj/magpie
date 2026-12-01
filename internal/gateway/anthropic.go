@@ -1980,6 +1980,9 @@ func (e *anthropicEncoder) keepalive() {
 	e.w.event("ping", map[string]any{"type": "ping"})
 }
 
+// stuck is never (chatEncoder.stuck).
+func (e *anthropicEncoder) stuck() bool { return false }
+
 func (e *anthropicEncoder) finish() {
 	if !e.started {
 		e.start(Event{})

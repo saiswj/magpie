@@ -85,6 +85,16 @@ func customIn(v any) bool {
 // escape JSON hasn't is kept as written, a raw control character is kept,
 // and a quote ends the input only when the arguments go on from it, with
 // their next key or their end; any other quote is the input's.
+//
+// A quote that nothing but white space follows, or the object's end, or a
+// comma and a key, waits on what comes next, and a model can go on writing
+// white space there and nothing else: an exec whose code had a quote the
+// model didn't escape stopped at that quote, and the Devin plugin gave
+// white space alone after it for a minute and more (8 MB of stream once),
+// the client hearing nothing while the account paid on, till the client
+// gave up. stuck tells the reply's reader so; the arguments' end would
+// make that quote the input's end, and no input has that much white space
+// after a quote, then more of itself.
 type customStream struct {
 	pend  []byte // of the input string, read and not given yet
 	depth int
@@ -232,6 +242,19 @@ const (
 // keyMax is how far a quote's next key is looked for: what goes on from
 // a quote further than that without a key's end isn't a key.
 const keyMax = 64
+
+// stuckMost is how much may follow a quote that waits before the input is
+// stuck there (customStream.stuck): white space but for the object's end,
+// a comma, or a key of keyMax at most.
+const stuckMost = 1 << 10
+
+// stuck is whether the input waits on a quote what follows hasn't decided
+// for stuckMost bytes and more. take gives all it can read, so what pend
+// keeps is a quote that waits and all that follows it, or an escape or a
+// character cut off, eleven bytes at most: pend that long is that quote's.
+func (c *customStream) stuck() bool {
+	return len(c.pend) > stuckMost
+}
 
 // closes is whether a quote ends the input, by what follows it (rest): a
 // lone string's ends with the arguments, an object's when the arguments
