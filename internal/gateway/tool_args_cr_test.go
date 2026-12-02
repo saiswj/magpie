@@ -848,6 +848,7 @@ type crSpy struct {
 func (s *crSpy) event(ev Event) { s.said = append(s.said, ev) }
 func (s *crSpy) finish()        {}
 func (s *crSpy) keepalive()     {}
+func (s *crSpy) stuck() bool    { return false }
 
 // TestCREscapeSaidAtCallEnd is the seam a whole argument's last escape is
 // cut at: a bare \ the reply ended on is said before the stop, a \r that
