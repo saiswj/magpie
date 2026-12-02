@@ -15,8 +15,12 @@ func TestCustomToolNumbersReachResponses(t *testing.T) {
 	for _, tc := range []struct {
 		name, args, want string
 	}{
-		{"unescaped quotes", `{"input":"x = "2.0"; v = "1.0.2"; n = 3.0"}`, `{"input":"x = "2.0"; v = "1.0.2"; n = 3.0"}`},
-		{"one quote", `{"input":"echo "release 1.0 ready"}`, `{"input":"echo "release 1.0 ready"}`},
+		// a quote the model didn't escape is the input's, and the input is
+		// read as the model meant it, not given up on for the raw
+		// arguments (custom-tool-input-lax, yetone/magpie#7753); its
+		// numbers stay as written either way
+		{"unescaped quotes", `{"input":"x = "2.0"; v = "1.0.2"; n = 3.0"}`, `x = "2.0"; v = "1.0.2"; n = 3.0`},
+		{"one quote", `{"input":"echo "release 1.0 ready"}`, `echo "release 1.0 ready`},
 		{"escaped quotes", `{"input":"x = \"2.0\"; v = \"1.0.2\"; n = 3.0"}`, `x = "2.0"; v = "1.0.2"; n = 3.0`},
 	} {
 		for _, namespace := range []string{"", "functions"} {
