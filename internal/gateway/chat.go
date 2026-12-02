@@ -442,6 +442,14 @@ func buildHost(p provider.Provider) string {
 // qoder.go), and so the chat request to the plugin says it there too.
 var failedAsText = map[string]bool{"devin": true, "qoder": true, "qoder-cn": true}
 
+// sequentialCalls are the plugins whose Chat stream gives a reply's tool
+// calls one after another, each call's fragments before the next call's,
+// never by turns. The Devin plugin gives each of Devin's frames that names a
+// tool the next index, and every piece of arguments to the latest index
+// (its events and the chunks it writes of them): a call that starts there
+// is the next one, and the call before it gets nothing more.
+var sequentialCalls = map[string]bool{"devin": true}
+
 // chatReplaysReasoning is whether a Chat upstream wants a turn's reasoning
 // back in reasoning_content: DeepSeek's models wherever they are served
 // (#388), the model named as the provider names it (OpenCode Go's
@@ -1398,7 +1406,9 @@ func (u Usage) chat() map[string]any {
 // with no name and pieces of the arguments (mysterious_dove). So the open
 // call streams as it comes, and a call that starts while the open one's
 // arguments aren't yet whole JSON is held, by its index, and given whole,
-// in index order, when the reply ends.
+// in index order, when the reply ends. A stream that gives its calls one
+// after another, never by turns (sequential), has none held: there the
+// next call's start ends the open one.
 type chatDecoder struct {
 	started   bool
 	tool      int       // index of the open tool call, -1 for none
@@ -1407,8 +1417,13 @@ type chatDecoder struct {
 	toolWhole jsonWhole // where the open call's arguments stand in their JSON
 	toolDone  bool      // they are whole JSON: a call that starts now comes after it
 	held      []*heldCall
-	choice    string // index of the first choice seen; an empty string means none yet
-	prompt    promptCount
+	// sequential is a stream whose calls come one after another, each
+	// call's fragments before the next call's (sequentialCalls): a call
+	// that starts while the open one's arguments aren't yet whole JSON is
+	// the next one, given as it comes, not held to the reply's end
+	sequential bool
+	choice     string // index of the first choice seen; an empty string means none yet
+	prompt     promptCount
 	// Gemini's OpenAI-compatible API, asked for thoughts, may give them
 	// in the text as a leading <thought>…</thought>, and MiniMax's Chat
 	// API (#1267), like the open models served without a reasoning
@@ -1787,10 +1802,20 @@ func (d *chatDecoder) toolCall(idx int, tc cToolCall, emit func(Event)) {
 	// signature, which comes back with it
 	sent := signedID(tc.ID, googleSignature(tc.ExtraContent))
 	if d.tool >= 0 && (!d.toolDone || len(d.held) > 0) {
-		h := &heldCall{index: idx, id: tc.ID, sent: sent, name: tc.Function.Name}
-		h.args.WriteString(args)
-		d.held = append(d.held, h)
-		return
+		if !d.sequential {
+			h := &heldCall{index: idx, id: tc.ID, sent: sent, name: tc.Function.Name}
+			h.args.WriteString(args)
+			d.held = append(d.held, h)
+			return
+		}
+		// the stream gives its calls one after another: the open one ended
+		// when this one began, its arguments whole JSON or not (a model's
+		// unescaped quote in a string leaves them never whole). Held, this
+		// call and every one after it reached the client only when the
+		// reply ended, the client hearing nothing of them meanwhile, however
+		// long they took. Said in the log, in words that name nothing of
+		// the call, so how often it comes can be counted
+		log.Printf("chat: a tool call began before the open call's arguments were whole JSON; given as it came, the stream giving its calls one after another")
 	}
 	d.tool, d.toolID, d.toolName, d.toolWhole, d.toolDone = idx, tc.ID, tc.Function.Name, jsonWhole{}, false
 	emit(Event{Kind: KToolStart, ID: sent, Name: tc.Function.Name})
