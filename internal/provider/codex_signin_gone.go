@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lastgood"
@@ -127,6 +128,81 @@ func noteCodexSignInGone(dir, refresh string) {
 		return
 	}
 	setCodexGone(dir, codexGoneHash(refresh))
+}
+
+// codexGoneRetryFirst is how long a refresh token OpenAI refused for good
+// is held before codexTokenRenewing posts it again. Each further refusal
+// doubles the hold, up to codexGoneRetry: a coded 401 that was a hiccup
+// (#8468) heals within minutes, and a sign-in that stays refused is
+// posted about once an hour (24 times a day, 29 in a magpie's first day),
+// not once a minute.
+var (
+	codexGoneRetryFirst = time.Minute
+	codexGoneRetry      = time.Hour
+)
+
+// codexGoneNow is the clock the hold reads; a test moves it.
+var codexGoneNow = time.Now
+
+// codexGoneTry is the refresh token OpenAI last refused for good for a
+// Codex home: its hash, when the refusal came, how long it is held from
+// then, and the refusal, which the hold tells as it was.
+type codexGoneTry struct {
+	hash string
+	at   time.Time
+	hold time.Duration
+	err  error
+}
+
+// codexGoneTries is that refusal by Codex home. It is kept in memory: a
+// magpie that starts posts the token at its first ask and holds it from a
+// minute again (about seven posts in its first hour).
+var codexGoneTries struct {
+	sync.Mutex
+	m map[string]codexGoneTry
+}
+
+// codexGoneHeld is the refusal to tell, instead of posting refresh for
+// dir, while its hold lasts. It is nil once the hold is over, and for any
+// token but the one last refused there.
+func codexGoneHeld(dir, refresh string) error {
+	if refresh == "" {
+		return nil
+	}
+	codexGoneTries.Lock()
+	defer codexGoneTries.Unlock()
+	t, ok := codexGoneTries.m[filepath.Clean(dir)]
+	if !ok || t.hash != codexGoneHash(refresh) || codexGoneNow().Sub(t.at) >= t.hold {
+		return nil
+	}
+	return t.err
+}
+
+// codexGoneRefused keeps that refresh was refused for good for dir just
+// now, with err: held twice as long as after its refusal before, from
+// codexGoneRetryFirst up to codexGoneRetry.
+func codexGoneRefused(dir, refresh string, err error) {
+	if refresh == "" {
+		return
+	}
+	k, h := filepath.Clean(dir), codexGoneHash(refresh)
+	codexGoneTries.Lock()
+	defer codexGoneTries.Unlock()
+	if codexGoneTries.m == nil {
+		codexGoneTries.m = map[string]codexGoneTry{}
+	}
+	hold := codexGoneRetryFirst
+	if t, ok := codexGoneTries.m[k]; ok && t.hash == h {
+		hold = min(2*t.hold, codexGoneRetry)
+	}
+	codexGoneTries.m[k] = codexGoneTry{hash: h, at: codexGoneNow(), hold: hold, err: err}
+}
+
+// forgetCodexGoneTry forgets dir's refusal, its sign-in refreshed.
+func forgetCodexGoneTry(dir string) {
+	codexGoneTries.Lock()
+	defer codexGoneTries.Unlock()
+	delete(codexGoneTries.m, filepath.Clean(dir))
 }
 
 // forgetCodexSignInGone takes dir out of the record, its sign-in refreshed.

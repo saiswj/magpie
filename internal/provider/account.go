@@ -1376,6 +1376,20 @@ func codexTokenRenewing(ctx context.Context, dir, stale string) (tok, accountID 
 		return "", "", errors.New("Codex is signed out; run codex login")
 	}
 	accountID = codexAccountID(a)
+	// A refresh token OpenAI refused for good here (codexRefreshGone, the
+	// one noteCodexSignInGone records, #4308) is held after each refusal:
+	// a minute at first and twice as long each time after, up to
+	// codexGoneRetry. While it is held, the refusal is told as it was,
+	// without asking. Whatever wants a token asks: the model list asks
+	// again every newFetchRetry while it has none (KeepNewListed), and
+	// posted the same refused token once a minute for as long as the
+	// gateway served. A hold that starts short keeps what a later refresh
+	// heals (a coded 401 that was a hiccup, #8468); a sign-in made again
+	// has another refresh token, which the hold doesn't name. The hold
+	// doesn't wait on the record, which may not read or be written.
+	if err := codexGoneHeld(dir, a.Tokens.RefreshToken); err != nil {
+		return "", "", err
+	}
 	reason := codexRefreshExpiry
 	if stale != "" {
 		reason = codexRefreshRecovery
@@ -1386,10 +1400,12 @@ func codexTokenRenewing(ctx context.Context, dir, stale string) (tok, accountID 
 		// magpie's wiring until it is signed in again (#4308)
 		if errors.As(err, new(codexRefreshGoneError)) {
 			noteCodexSignInGone(dir, a.Tokens.RefreshToken)
+			codexGoneRefused(dir, a.Tokens.RefreshToken, err)
 		}
 		return "", "", err
 	}
 	forgetCodexSignInGone(dir)
+	forgetCodexGoneTry(dir)
 	// keep every other field as Codex wrote it. auth.json is the user's
 	// own sign-in, which Codex CLI and the Codex app read: written beside
 	// it, flushed and renamed in, never truncated in place, so a machine

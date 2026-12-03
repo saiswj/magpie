@@ -127,6 +127,10 @@ func isolate(t testing.TB) {
 	codexSavedAsked.Lock()
 	codexSavedAsked.m = map[string]time.Time{}
 	codexSavedAsked.Unlock()
+	// nor a refresh token another test's refusal holds (codexGoneTries)
+	codexGoneTries.Lock()
+	clear(codexGoneTries.m)
+	codexGoneTries.Unlock()
 	// nor which Codex sign-in another test's ChatGPT API account was found
 	// to be (siwcTwin)
 	forgetSIWCTwins()
