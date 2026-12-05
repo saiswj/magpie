@@ -19,8 +19,9 @@ func (r *recordedArgs) event(ev Event) {
 		r.args[r.name] += ev.Text
 	}
 }
-func (r *recordedArgs) finish()    {}
-func (r *recordedArgs) keepalive() {}
+func (r *recordedArgs) finish()     {}
+func (r *recordedArgs) keepalive()  {}
+func (r *recordedArgs) stuck() bool { return false }
 
 // A custom tool's arguments reach the client as the model wrote them,
 // numbers and all, while a function's whole floats still reach it as

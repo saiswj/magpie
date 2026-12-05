@@ -1977,6 +1977,10 @@ func (e *chatEncoder) event(ev Event) {
 // Completions stream alive; its readers skip one.
 func (e *chatEncoder) keepalive() { e.w.comment("keepalive") }
 
+// stuck is never: a custom tool's input is read out of its arguments for a
+// Responses client alone.
+func (e *chatEncoder) stuck() bool { return false }
+
 func (e *chatEncoder) finish() {
 	if !e.started {
 		e.start(Event{})

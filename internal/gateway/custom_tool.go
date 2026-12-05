@@ -88,6 +88,16 @@ func customIn(raw []byte) (found bool) {
 // escape JSON hasn't is kept as written, a raw control character is kept,
 // and a quote ends the input only when the arguments go on from it, with
 // their next key or their end; any other quote is the input's.
+//
+// A quote that nothing but white space follows, or the object's end, or a
+// comma and a key, waits on what comes next, and a model can go on writing
+// white space there and nothing else: an exec whose code had a quote the
+// model didn't escape stopped at that quote, and the Devin plugin gave
+// white space alone after it for a minute and more (8 MB of stream once),
+// the client hearing nothing while the account paid on, till the client
+// gave up. stuck tells the reply's reader so; the arguments' end would
+// make that quote the input's end, and no input has that much white space
+// after a quote, then more of itself.
 type customStream struct {
 	pend  []byte // of the input string, read and not given yet
 	depth int
@@ -244,6 +254,32 @@ const (
 	quoteEnds         // the quote ends the input
 	quoteWaits        // what follows doesn't say yet
 )
+
+// stuckMost is how much white space may follow a quote that waits, after
+// what else follows it (the object's end, a comma, a comma and a key),
+// before the input is stuck there (customStream.stuck).
+const stuckMost = 1 << 10
+
+// stuck is whether the input waits on a quote that stuckMost bytes of
+// white space and more now follow, with nothing after them yet. take gives
+// all it can read, so what pend keeps is a quote that waits and all that
+// follows it, or an escape or a character cut off, eleven bytes at most.
+// A key the quote waits on is read to its end however long it is
+// (closes), so what counts is white space, not length: a long key isn't
+// stuck, while white space the model writes on and on is, inside a key it
+// opened too (the tool's one argument is input, so no key of the
+// arguments holds a kibibyte of it).
+func (c *customStream) stuck() bool {
+	if len(c.pend) <= stuckMost || c.pend[0] != '"' {
+		return false
+	}
+	for _, b := range c.pend[len(c.pend)-stuckMost:] {
+		if b != ' ' && b != '\t' && b != '\n' && b != '\r' {
+			return false
+		}
+	}
+	return true
+}
 
 // closes is whether a quote ends the input, by what follows it (rest): a
 // lone string's ends with the arguments, an object's when the arguments

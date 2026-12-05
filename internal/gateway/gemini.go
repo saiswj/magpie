@@ -791,6 +791,9 @@ func (e *geminiEncoder) chunk(parts []map[string]any, finish string, usage map[s
 // comment too, and there is no event without content to send instead.
 func (e *geminiEncoder) keepalive() {}
 
+// stuck is never (chatEncoder.stuck).
+func (e *geminiEncoder) stuck() bool { return false }
+
 func (e *geminiEncoder) start(ev Event) {
 	if e.started {
 		return

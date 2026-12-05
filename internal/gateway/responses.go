@@ -2572,6 +2572,9 @@ func (e *responsesEncoder) keepalive() {
 	e.write("response.in_progress", map[string]any{"response": e.response("in_progress", nil)})
 }
 
+// stuck is whether the open custom tool call's input is stuck at a quote.
+func (e *responsesEncoder) stuck() bool { return e.input.stuck() }
+
 func (e *responsesEncoder) finish() {
 	if !e.started {
 		e.start(Event{})
